@@ -338,7 +338,11 @@ test('scanner registra a pizza uma vez e restaura o progresso na entrada', async
     await expect(result.getByText('Alimento', { exact: true })).toBeVisible();
     await expect(result.getByText('Simulação educativa — sem inferência de IA', { exact: true })).toBeVisible();
     if (scan === 0) await page.screenshot({ path: `${captureDir}/${testInfo.project.name}-scan.png` });
-    await result.getByRole('button', { name: 'Fechar detalhes' }).click();
+    if (scan === 1) {
+      await result.getByRole('button', { name: 'Ver Pizza-or-NotPizza' }).click();
+      await expect(page.getByRole('dialog', { name: 'Além do que se vê' })).toBeVisible();
+    }
+    await page.getByRole('dialog').getByRole('button', { name: 'Fechar detalhes' }).click();
     await expect(nearby).toBeFocused();
     await expect(page.locator('[data-discovered="1"]')).toBeVisible();
   }

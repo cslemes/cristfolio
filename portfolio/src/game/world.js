@@ -3,8 +3,9 @@ import { createWorldTexture } from './world-textures.js';
 import { buildForest } from './forest.js';
 import { buildIsland, createStarfield } from './island.js';
 import { createParkLife } from './park-life.js';
+import { createPizzaCart } from './pizza-cart.js';
 import { projects } from '../data/portfolio.js';
-import { bounds, colliders as benchColliders, guideTarget, scanObjects, spawn, targets } from './layout.js';
+import { bounds, colliders as benchColliders, guideTarget, scanObjects, spawn, targets as layoutTargets } from './layout.js';
 
 const labs = [
   { id: 'rag', name: 'Conhecimento conectado', accent: 0x76e6da, shade: 0x457c75 },
@@ -48,17 +49,17 @@ function createBuilder(group) {
     return result;
   }
 
-  function shape(geometry, material, size, position, rotation = [0, 0, 0]) {
+  function shape(geometry, material, size, position, rotation = [0, 0, 0], parent = group) {
     transform.position.set(...position);
     transform.rotation.set(...rotation);
     transform.scale.set(...size);
     transform.updateMatrix();
-    const key = geometry + material.uuid;
-    if (!batches.has(key)) batches.set(key, { geometry: geometries[geometry], material, matrices: [] });
+    const key = `${parent.uuid}:${geometry}:${material.uuid}`;
+    if (!batches.has(key)) batches.set(key, { geometry: geometries[geometry], material, matrices: [], parent });
     batches.get(key).matrices.push(transform.matrix.clone());
   }
 
-  function sign(name, accent, x, z) {
+  function sign(name, accent, x, z, size = 1, height = 3.46, parent = group) {
     if (typeof document === 'undefined') return;
     const canvas = document.createElement('canvas');
     canvas.width = 768;
@@ -81,9 +82,11 @@ function createBuilder(group) {
     const label = new THREE.SpriteMaterial({ map, depthWrite: false, toneMapped: false });
     materials.add(label);
     const sprite = new THREE.Sprite(label);
-    sprite.position.set(x, 3.46, z);
-    sprite.scale.set(5.7, .83, 1);
-    group.add(sprite);
+    sprite.position.set(x, height, z);
+    sprite.scale.set(5.7 * size, .83 * size, 1);
+    sprite.userData.signSize = size;
+    parent.add(sprite);
+    return sprite;
   }
 
   return {
@@ -92,12 +95,12 @@ function createBuilder(group) {
     material,
     sign,
     finish() {
-      for (const { geometry, material, matrices } of batches.values()) {
+      for (const { geometry, material, matrices, parent } of batches.values()) {
         const mesh = new THREE.InstancedMesh(geometry, material, matrices.length);
         matrices.forEach((matrix, i) => mesh.setMatrixAt(i, matrix));
         mesh.instanceMatrix.needsUpdate = true;
         mesh.computeBoundingSphere();
-        group.add(mesh);
+        parent.add(mesh);
         instances.add(mesh);
       }
     },
@@ -237,7 +240,7 @@ function buildVehicle(builder, palette, origin, scale, color) {
 function buildScanDisplays(builder, palette) {
   const { box, shape } = builder;
   const { road, shade, marking, cyan, shell, orange, soil, green, mint, pink } = palette;
-  return scanObjects.map(({ id, x, z }) => {
+  return scanObjects.filter(({ id }) => id !== 'pizza').map(({ id, x, z }) => {
     const direction = id === 'crate' ? -1 : Math.sign(x);
     const displayX = x + direction * 1.38;
     const b = (material, size, [dx, y, dz], rotation) => box(material, size, [displayX + dx, y, z + dz], rotation);
@@ -249,16 +252,6 @@ function buildScanDisplays(builder, palette) {
     b(road, [1.37, .21, 1.18], [0, .11, 0]);
     b(shade, [1.31, .07, 1.12], [0, .25, 0]);
     b(marking, [.8, .034, .02], [0, .199, .6]);
-
-    if (id === 'pizza') {
-      s('cylinder', shell, [1.03, .047, 1.03], [0, .307, 0]);
-      s('cylinder', soil, [.96, .115, .96], [0, .385, 0]);
-      s('cylinder', orange, [.83, .035, .83], [0, .452, 0]);
-      for (let i = 0; i < 6; i++) {
-        const angle = i * Math.PI / 3;
-        s('cylinder', pink, [.125, .025, .125], [.26 * Math.sin(angle), .478, .26 * Math.cos(angle)]);
-      }
-    }
 
     if (id === 'plant') {
       s('hex', shell, [.66, .43, .66], [0, .5, 0]);
@@ -299,6 +292,7 @@ export function createWorld() {
   const group = new THREE.Group();
   group.name = 'Ilha do bosque artificial';
   const builder = createBuilder(group);
+  const targets = layoutTargets.map(target => target.id === 'pizza' ? { ...target } : target);
   const { material } = builder;
   const grassMap = createWorldTexture('grass');
   const stoneMap = createWorldTexture('stone');
@@ -311,12 +305,13 @@ export function createWorld() {
   };
 
   buildIsland(builder, palette);
-  const forestColliders = buildForest(builder, palette);
+  const { colliders: forestColliders, fruitTrees } = buildForest(builder, palette);
   labs.forEach((lab, index) => {
     const { minX, maxX, minZ, maxZ } = benchColliders[index];
     buildLab(builder, palette, lab, { x: (minX + maxX) / 2, z: (minZ + maxZ) / 2 });
   });
   const displayColliders = buildScanDisplays(builder, palette);
+  const pizzaCart = createPizzaCart(group, builder, palette, targets.find(target => target.id === 'pizza'));
   const guideX = guideTarget.x, guideZ = guideTarget.z - 1.65;
   const guidePart = (material, size, y, z = 0, x = 0) => builder.box(material, size, [guideX + x, y, guideZ + z]);
   guidePart(palette.road, [1.5, .18, 1.25], .09);
@@ -350,9 +345,10 @@ export function createWorld() {
   group.add(sky, key, underside);
   const stars = createStarfield();
   group.add(stars);
-  const life = createParkLife();
+  const life = createParkLife(fruitTrees);
   group.add(life.group);
   const labels = group.children.filter(node => node.isSprite);
+  if (pizzaCart.sign) labels.push(pizzaCart.sign);
   let disposed = false;
   function dispose() {
     if (disposed) return;
@@ -367,14 +363,16 @@ export function createWorld() {
   function update(dt, reducedMotion, playerPosition) {
     if (disposed) return;
     life.update(dt, reducedMotion, playerPosition);
+    pizzaCart.update(dt, reducedMotion, playerPosition);
     if (!playerPosition) return;
     for (const label of labels) {
-      const distance = Math.hypot(playerPosition.x - label.position.x, playerPosition.z - label.position.z);
-      const scale = 1 + 1.2 * Math.max(0, Math.min(1, (10 - distance) / 6));
+      const position = label === pizzaCart.sign ? pizzaCart.root.position : label.position;
+      const distance = Math.hypot(playerPosition.x - position.x, playerPosition.z - position.z);
+      const scale = label.userData.signSize * (1 + 1.2 * Math.max(0, Math.min(1, (10 - distance) / 6)));
       label.scale.set(5.7 * scale, .83 * scale, 1);
     }
   }
 
   const guideCollider = { minX: guideX - .75, maxX: guideX + .75, minZ: guideZ - .625, maxZ: guideZ + .625 };
-  return { group, targets, colliders: [...benchColliders, ...displayColliders, ...forestColliders, guideCollider], bounds, spawn, update, setDestination, dispose };
+  return { group, targets, colliders: [...benchColliders, ...displayColliders, ...forestColliders, guideCollider, pizzaCart.collider], bounds, spawn, update, setDestination, dispose };
 }

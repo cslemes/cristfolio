@@ -6,6 +6,7 @@ export function createInterface({ projects, contact, onAction }) {
   const controller = new AbortController();
   const options = { signal: controller.signal };
   const dialog = find('#details');
+  const pizzaProject = find('#pizza-project');
   const wordGame = find('#word-game');
   setupWordGame(wordGame, options);
   const panels = { projects: find('#projects'), contact: find('#contact') };
@@ -101,6 +102,10 @@ export function createInterface({ projects, contact, onAction }) {
     if (nearby.contains(hit)) onAction({ type: 'interact' });
   }, options);
   find('#close-details').addEventListener('click', () => dialog.close(), options);
+  pizzaProject.addEventListener('click', () => {
+    onAction({ type: 'open-project', value: 'vision' });
+    find('#close-details').focus();
+  }, options);
   dialog.addEventListener('close', () => {
     onAction({ type: 'close-panel' });
     if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus();
@@ -187,6 +192,7 @@ export function createInterface({ projects, contact, onAction }) {
       if (!project) return;
       find('#project-details').hidden = false;
       find('#scan-disclaimer').hidden = true;
+      pizzaProject.hidden = true;
       find('#details-exploration').textContent = project.detail;
       wordGame.hidden = id !== 'words';
       const repository = find('#project-repository');
@@ -203,6 +209,7 @@ export function createInterface({ projects, contact, onAction }) {
     showScan(object) {
       find('#project-details').hidden = true;
       find('#scan-disclaimer').hidden = false;
+      pizzaProject.hidden = object.id !== 'pizza';
       openDetails({
         title: object.label,
         category: object.category,

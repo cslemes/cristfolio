@@ -57,7 +57,8 @@ export function buildForest(builder, palette) {
   }
   for (let i = 0; i < 15; i++) box(waterLight, [.3 + random() * .7, .01, .035], [15 + random() * 3.3, .091, -3.5 + random() * 7]);
 
-  function tree(x, z, height, index) {
+  const fruitTrees = [];
+  function tree(x, z, height, index, producesFruit = false) {
     const crown = leaves[index % leaves.length];
     shape('shadow', shadow, [height * 1.3, height * .75, 1], [x + .4, .008, z + .2], [-Math.PI / 2, 0, 0]);
     shape('cylinder', bark, [.5, height * .65, .5], [x, height * .325, z]);
@@ -69,13 +70,14 @@ export function buildForest(builder, palette) {
       shape('cylinder', road, [.7, .55, .7], [x, .7, z]);
       box(cyan, [.1, .22, .05], [x, .75, z + .36]);
     }
+    if (producesFruit) fruitTrees.push({ x, y: height * 1.06, z });
   }
   // Finite groves on the decorative margin; shadows also fit on the island.
   for (const [index, [x, z]] of [[-12, -21], [0, -24], [12, -21], [-23, -5], [23, -5], [-22, 8], [22, 8]].entries()) {
     tree(x, z, 3.8, index);
   }
-  for (const [index, [x, z]] of [[-17, -15], [-17, -1], [-21, 12], [17, -15], [18, 12], [-5, -17], [5, -17]].entries()) {
-    tree(x, z, 3.8, index);
+  for (const [index, [x, z, producesFruit]] of [[-17, -15, true], [-17, -1, true], [-21, 12], [17, -15, true], [21.2, 13.3], [-5, -17, true], [5, -17, true]].entries()) {
+    tree(x, z, 3.8, index, producesFruit);
     colliders.push({ minX: x - .35, maxX: x + .35, minZ: z - .35, maxZ: z + .35 });
   }
   // Rocks and old sensors are beyond the playable bounds.
@@ -120,5 +122,5 @@ export function buildForest(builder, palette) {
       box(green, [.025, h, .025], [x, h / 2, z]);
     }
   }
-  return colliders;
+  return { colliders, fruitTrees };
 }

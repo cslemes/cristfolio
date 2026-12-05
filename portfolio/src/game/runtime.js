@@ -105,9 +105,9 @@ export function startGame({ container, joystick, onNearby, onMode, onFailure, on
       });
       const moving = next.x !== position.x || next.z !== position.z;
       position = next;
-      publishNearby();
       robot.update({ position, moving, time, reducedMotion });
       world.update(dt, reducedMotion, position);
+      publishNearby();
       follow.update(position, dt, reducedMotion);
       renderer.render(scene, camera);
       frame = requestAnimationFrame(tick);
