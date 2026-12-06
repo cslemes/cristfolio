@@ -1,7 +1,6 @@
 import { Group, Vector3 } from 'three';
 import { createGardener } from './park-gardener.js';
 import { createBirdFeeding } from './bird-feeding.js';
-import { createFetchGame } from './park-fetch.js';
 
 const lerp = (a, b, t) => a + (b - a) * t;
 const distanceTo = (player, root) => player ? Math.hypot(player.x - root.position.x, player.z - root.position.z) : Infinity;
@@ -66,9 +65,8 @@ function flyBird(bird, dt) {
 }
 
 // All visible pieces use the park's existing geometry and material batches.
-export function createParkActivities(group, part, dog, visitor, gardener, fruitTrees) {
-  const meetPair = createEncounter(), meetGardener = createEncounter();
-  const play = createFetchGame(group, part, dog, visitor, stride);
+export function createParkActivities(group, part, gardener, fruitTrees) {
+  const meetGardener = createEncounter();
   const tendPlants = createGardener(group, part, gardener);
   const feeding = createBirdFeeding(group, part, fruitTrees, chooseFlightLeg);
 
@@ -96,15 +94,11 @@ export function createParkActivities(group, part, dog, visitor, gardener, fruitT
     return bird;
   });
 
-  function stride(actor, time, walking) {
-    const swing = walking ? Math.sin(time * 9) * .4 : 0;
-    actor.body.position.y = walking ? Math.abs(swing) * .06 : 0;
-    actor.limbs.forEach((limb, i) => { limb.rotation.x = swing * (i === 0 || i === 3 ? 1 : -1); });
-  }
   function greet(robot, player, elapsed, dt) {
     const waving = elapsed < 1.5;
     robot.root.userData.reaction = waving ? 'greet' : 'wait';
-    stride(robot, elapsed, false);
+    robot.body.position.y = 0;
+    robot.limbs.forEach(limb => { limb.rotation.x = 0; });
     turnToward(robot.body, robot.root, player, Math.PI, dt);
     const arm = robot.limbs[1];
     const raise = waving ? Math.min(1, elapsed * 6, (1.5 - elapsed) * 6) : 0;
@@ -114,19 +108,6 @@ export function createParkActivities(group, part, dog, visitor, gardener, fruitT
   tendPlants(0, false);
   return {
     update(dt, player) {
-      // Keep the ball and both actors on the same paused timeline during a greeting.
-      const pairDistance = Math.min(distanceTo(player, dog.root), distanceTo(player, visitor.root));
-      const pairVisit = meetPair(pairDistance, dt);
-      if (pairVisit === null) {
-        play(dt);
-      } else {
-        greet(visitor, player, pairVisit, dt);
-        dog.root.userData.reaction = 'watch';
-        stride(dog, pairVisit, false);
-        // Keep the dog's muzzle aligned with the ball while it is carrying it.
-        if (!['return', 'keep'].includes(dog.root.userData.activity)) turnToward(dog.head, dog.root, player, 1.05, dt);
-        dog.tail.rotation.y = Math.sin(pairVisit * 13) * .42;
-      }
       const gardenVisit = meetGardener(distanceTo(player, gardener.root), dt);
       tendPlants(dt, gardenVisit !== null);
       if (gardenVisit !== null) greet(gardener, player, gardenVisit, dt);

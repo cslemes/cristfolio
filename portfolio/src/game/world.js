@@ -4,6 +4,7 @@ import { buildForest } from './forest.js';
 import { buildIsland, createStarfield } from './island.js';
 import { createParkLife } from './park-life.js';
 import { createPizzaCart } from './pizza-cart.js';
+import { createRemoteCar } from './remote-car.js';
 import { projects } from '../data/portfolio.js';
 import { bounds, colliders as benchColliders, guideTarget, scanObjects, spawn, targets as layoutTargets } from './layout.js';
 
@@ -219,19 +220,19 @@ function buildLab(builder, palette, lab, bench) {
   }
 }
 
-function buildVehicle(builder, palette, origin, scale, color) {
-  const { box, shape } = builder;
+function buildVehicle(builder, palette, origin, scale, color, parent) {
+  const { shape } = builder;
   const { black, clearBlue, shell, pink } = palette;
   const position = offset => origin.map((value, i) => value + offset[i] * scale);
   const scaleSize = size => size.map(value => value * scale);
-  const b = (material, size, offset) => box(material, scaleSize(size), position(offset));
+  const b = (material, size, offset) => shape('box', material, scaleSize(size), position(offset), undefined, parent);
   b(black, [1.22, .18, .62], [0, .16, 0]);
   b(color, [1.29, .22, .66], [0, .27, 0]);
   b(clearBlue, [.61, .22, .55], [-.08, .47, 0]);
   b(color, [.58, .078, .56], [-.105, .573, 0]);
   for (const end of [-1, 1]) {
     for (const side of [-1, 1]) {
-      shape('cylinder', black, scaleSize([.29, .14, .29]), position([end * .42, .145, side * .33]), [Math.PI / 2, 0, 0]);
+      shape('cylinder', black, scaleSize([.29, .14, .29]), position([end * .42, .145, side * .33]), [Math.PI / 2, 0, 0], parent);
       b(end > 0 ? shell : pink, [.028, .07, .135], [end * .655, .297, side * .214]);
     }
   }
@@ -240,7 +241,7 @@ function buildVehicle(builder, palette, origin, scale, color) {
 function buildScanDisplays(builder, palette) {
   const { box, shape } = builder;
   const { road, shade, marking, cyan, shell, orange, soil, green, mint, pink } = palette;
-  return scanObjects.filter(({ id }) => id !== 'pizza').map(({ id, x, z }) => {
+  return new Map(scanObjects.filter(({ id }) => id !== 'pizza' && id !== 'vehicle').map(({ id, x, z }) => {
     const direction = id === 'crate' ? -1 : Math.sign(x);
     const displayX = x + direction * 1.38;
     const b = (material, size, [dx, y, dz], rotation) => box(material, size, [displayX + dx, y, z + dz], rotation);
@@ -262,10 +263,6 @@ function buildScanDisplays(builder, palette) {
       s('leaf', mint, [.33, .49, .29], [-.04, 1.41, .04], [0, 0, .44]);
     }
 
-    if (id === 'vehicle') {
-      buildVehicle(builder, palette, [displayX, .29, z], 1, orange);
-    }
-
     if (id === 'antenna') {
       s('hex', shell, [.55, .16, .55], [0, .37, 0]);
       b(shade, [.105, 1.26, .1], [0, .95, 0]);
@@ -284,15 +281,16 @@ function buildScanDisplays(builder, palette) {
       b(marking, [.17, .095, .028], [.24, .8, .423]);
     }
 
-    return { minX: displayX - .69, maxX: displayX + .69, minZ: z - .61, maxZ: z + .61 };
-  });
+    return [id, { minX: displayX - .69, maxX: displayX + .69, minZ: z - .61, maxZ: z + .61 }];
+  }));
 }
 
 export function createWorld() {
   const group = new THREE.Group();
   group.name = 'Ilha do bosque artificial';
   const builder = createBuilder(group);
-  const targets = layoutTargets.map(target => target.id === 'pizza' ? { ...target } : target);
+  const targets = layoutTargets.map(target => ({ ...target }));
+  const targetsById = new Map(targets.map(target => [target.id, target]));
   const { material } = builder;
   const grassMap = createWorldTexture('grass');
   const stoneMap = createWorldTexture('stone');
@@ -307,11 +305,18 @@ export function createWorld() {
   buildIsland(builder, palette);
   const { colliders: forestColliders, fruitTrees } = buildForest(builder, palette);
   labs.forEach((lab, index) => {
-    const { minX, maxX, minZ, maxZ } = benchColliders[index];
+    const collider = benchColliders[index];
+    const { minX, maxX, minZ, maxZ } = collider;
+    targetsById.get(lab.id).interactionBounds = collider;
     buildLab(builder, palette, lab, { x: (minX + maxX) / 2, z: (minZ + maxZ) / 2 });
   });
   const displayColliders = buildScanDisplays(builder, palette);
-  const pizzaCart = createPizzaCart(group, builder, palette, targets.find(target => target.id === 'pizza'));
+  for (const [id, collider] of displayColliders) targetsById.get(id).interactionBounds = collider;
+  const pizzaCart = createPizzaCart(group, builder, palette, targetsById.get('pizza'));
+  const remoteCar = createRemoteCar(group, targetsById.get('vehicle'), parent => {
+    buildVehicle(builder, palette, [0, 0, 0], 1, palette.orange, parent);
+    builder.shape('box', palette.road, [.035, .32, .035], [-.25, .59, 0], [0, 0, .18], parent);
+  });
   const guideX = guideTarget.x, guideZ = guideTarget.z - 1.65;
   const guidePart = (material, size, y, z = 0, x = 0) => builder.box(material, size, [guideX + x, y, guideZ + z]);
   guidePart(palette.road, [1.5, .18, 1.25], .09);
@@ -345,7 +350,7 @@ export function createWorld() {
   group.add(sky, key, underside);
   const stars = createStarfield();
   group.add(stars);
-  const life = createParkLife(fruitTrees);
+  const life = createParkLife(fruitTrees, remoteCar.root);
   group.add(life.group);
   const labels = group.children.filter(node => node.isSprite);
   if (pizzaCart.sign) labels.push(pizzaCart.sign);
@@ -362,8 +367,9 @@ export function createWorld() {
 
   function update(dt, reducedMotion, playerPosition) {
     if (disposed) return;
-    life.update(dt, reducedMotion, playerPosition);
     pizzaCart.update(dt, reducedMotion, playerPosition);
+    remoteCar.update(dt, reducedMotion, playerPosition);
+    life.update(dt, reducedMotion, playerPosition);
     if (!playerPosition) return;
     for (const label of labels) {
       const position = label === pizzaCart.sign ? pizzaCart.root.position : label.position;
@@ -374,5 +380,6 @@ export function createWorld() {
   }
 
   const guideCollider = { minX: guideX - .75, maxX: guideX + .75, minZ: guideZ - .625, maxZ: guideZ + .625 };
-  return { group, targets, colliders: [...benchColliders, ...displayColliders, ...forestColliders, guideCollider, pizzaCart.collider], bounds, spawn, update, setDestination, dispose };
+  targetsById.get('guide').interactionBounds = guideCollider;
+  return { group, targets, colliders: [...benchColliders, ...displayColliders.values(), ...forestColliders, guideCollider, remoteCar.collider, pizzaCart.collider], bounds, spawn, update, setDestination, dispose };
 }

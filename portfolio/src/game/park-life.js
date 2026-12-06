@@ -3,9 +3,10 @@ import { createParkActivities } from './park-activities.js';
 import { createDeerForaging } from './deer-foraging.js';
 import { createPicnic } from './park-picnic.js';
 import { createGeese } from './park-geese.js';
+import { createRemoteDriver } from './remote-car.js';
 
 // Park residents and resources share batches instead of drawing every piece.
-export function createParkLife(fruitTrees) {
+export function createParkLife(fruitTrees, remoteCar) {
   const group = new Group();
   group.name = 'Vida do parque';
   const geometry = new BoxGeometry();
@@ -55,10 +56,9 @@ export function createParkLife(fruitTrees) {
       }
       for (const end of [-1, 1]) leg(body, side * .28, height - .12, end * .38, height - .13, color, limbs);
     }
-    const tail = new Group(); tail.position.set(0, height + .14, -.55); body.add(tail);
-    part(tail, color, [kind === 'fox' ? .28 : .12, .19, kind === 'fox' ? .8 : .5], [0, 0, -.3], -.5);
+    part(body, color, [kind === 'fox' ? .28 : .12, .19, kind === 'fox' ? .8 : .5], [0, height + .14, -.85], -.5);
     if (kind === 'fox') part(body, 0, [.26, .18, .24], [0, height + .3, -1.15], -.5);
-    residents.push({ root, body, head, tail, neck, limbs, route, phase, clock: 0 });
+    residents.push({ root, body, neck, limbs, route, phase, clock: 0 });
   }
   function robot(name, color) {
     const root = new Group(); root.name = name; root.userData.parkActor = true; group.add(root);
@@ -79,10 +79,9 @@ export function createParkLife(fruitTrees) {
   }
   animal('fox', 'Raposa robótica', 3, [-12, 0, 2.2, 2.2], .3);
   animal('deer', 'Cervo robótico', 0);
-  animal('dog', 'Cão robótico', 4, [8, 16, 2.4, 1.2], 3.2);
   const gardener = robot('Jardineiro robótico', 5);
-  const visitor = robot('Visitante robótico', 4);
-  const activities = createParkActivities(group, part, residents[2], visitor, gardener, fruitTrees);
+  const drive = createRemoteDriver(part, robot('Criança com controle remoto', 4), remoteCar);
+  const activities = createParkActivities(group, part, gardener, fruitTrees);
   const picnic = createPicnic(group, part, [robot('Robô do piquenique 1', 5), robot('Robô do piquenique 2', 3)]);
   const swim = createGeese(group, part);
   const fox = residents[0];
@@ -124,6 +123,7 @@ export function createParkLife(fruitTrees) {
         poseFox();
       }
       forage(step, player);
+      drive(step);
       picnic(step);
       swim(step);
       activities.update(step, player);

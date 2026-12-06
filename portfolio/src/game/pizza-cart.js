@@ -1,5 +1,6 @@
 import { Group } from 'three';
 import { walkTo } from './park-navigation.js';
+import { interactionDistance } from './interactions.js';
 
 const stops = [
   { x: -5.38, z: 3, pause: 3 },
@@ -57,6 +58,7 @@ export function createPizzaCart(group, builder, palette, target) {
   const sign = builder.sign('Pizza da praça', 0xf1ca77, 0, 0, .57, 2.61, root);
 
   const collider = {};
+  target.interactionBounds = collider;
   let nextStop = 1, pause = stops[0].pause, distance = 0;
   function syncInteraction() {
     target.x = root.position.x + 1.38;
@@ -77,10 +79,7 @@ export function createPizzaCart(group, builder, palette, target) {
     update(dt, reducedMotion, player) {
       if (reducedMotion || !Number.isFinite(dt) || dt <= 0) return;
       const step = Math.min(.05, dt);
-      const customer = player && (
-        Math.hypot(player.x - target.x, player.z - target.z) < 2.8 ||
-        Math.hypot(player.x - root.position.x, player.z - root.position.z) < 2.15
-      );
+      const customer = player && interactionDistance(player, target) < target.radius + .3;
       let moved = 0;
       if (!customer) {
         if (pause > 0) pause -= step;

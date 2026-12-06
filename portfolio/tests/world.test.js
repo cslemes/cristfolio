@@ -61,12 +61,31 @@ test('the forest connects six labs and five scan targets to the spawn', () => {
   }
 });
 
+test('every park interaction can be selected near each side of its object', () => {
+  const world = createWorld();
+  try {
+    for (const target of world.targets) {
+      const box = target.interactionBounds;
+      assert.ok(box, target.id);
+      const x = (box.minX + box.maxX) / 2, z = (box.minZ + box.maxZ) / 2;
+      const visitors = [
+        { x: box.minX - .7, z }, { x: box.maxX + .7, z },
+        { x, z: box.minZ - .7 }, { x, z: box.maxZ + .7 },
+      ];
+      for (const visitor of visitors) {
+        assert.equal(nearestTarget(visitor, world.targets)?.id, target.id, `${target.id} at ${visitor.x}, ${visitor.z}`);
+      }
+      assert.equal(nearestTarget({ x, z: box.maxZ + target.radius + .1 }, [target]), null);
+    }
+  } finally { world.dispose(); }
+});
+
 test('park residents walk on safe routes and freeze in place with reduced motion', () => {
   const world = createWorld();
   try {
     assert.equal(typeof world.update, 'function');
     const residents = world.group.getObjectByName('Vida do parque').children.filter(node => node.userData.parkActor);
-    assert.equal(residents.length, 7);
+    assert.equal(residents.length, 6);
     const before = residents.map(node => node.position.toArray());
     for (let step = 0; step < 2400; step++) {
       world.update(.05, false, { x: 0, z: 6 });
@@ -89,85 +108,66 @@ test('park residents walk on safe routes and freeze in place with reduced motion
   } finally { world.dispose(); }
 });
 
-test('birds fly and residents perform coordinated activities that pause together', () => {
+test('birds fly and the gardener greets visitors before continuing the round', () => {
   const world = createWorld();
   try {
     const life = world.group.getObjectByName('Vida do parque');
     const birds = life.children.filter(node => node.userData.parkBird);
     assert.equal(birds.length, 4);
-    const dog = life.getObjectByName('Cão robótico');
-    const visitor = life.getObjectByName('Visitante robótico');
     const gardener = life.getObjectByName('Jardineiro robótico');
-    const ball = life.getObjectByName('Bola do cachorro');
-    assert.ok(ball);
-    const phases = new Set(), gardening = new Set();
+    const gardening = new Set();
     const initialBird = birds[0].position.clone();
     for (let i = 0; i < 480; i++) {
-      world.update(.05, false, { x: 0, z: 0 });
-      phases.add(dog.userData.activity); gardening.add(gardener.userData.activity);
-      assert.equal(dog.userData.activity, visitor.userData.activity);
+      world.update(.05, false, world.spawn);
+      gardening.add(gardener.userData.activity);
       for (const bird of birds) assert.ok(bird.position.y > 4 && bird.position.y < 10);
-      assert.ok(ball.position.y >= .15);
-      if (dog.userData.activity === 'return') assert.ok(ball.position.distanceTo(dog.position) < 1.8);
     }
-    for (const phase of ['fetch', 'pet', 'return', 'throw']) assert.ok(phases.has(phase));
     assert.ok(gardening.has('walk') && gardening.has('water'));
     assert.ok(birds[0].position.distanceTo(initialBird) > .2);
-    const snapshot = () => { const values = []; life.updateMatrixWorld(true); life.traverse(n => values.push(n.matrixWorld.toArray())); return values; };
-    const frozen = snapshot(); world.update(.05, true, { x: 0, z: 0 }); assert.deepEqual(snapshot(), frozen);
-    // Stop the pair during the return run, not during an already stationary pose.
-    for (let i = 0; i < 800 && dog.userData.activity !== 'return'; i++) world.update(.05, false, { x: 0, z: 0 });
-    assert.equal(dog.userData.activity, 'return');
-    const dogBefore = dog.position.clone(), ballBefore = ball.position.clone();
-    for (let i = 0; i < 20; i++) world.update(.05, false, { x: visitor.position.x, z: visitor.position.z });
-    assert.deepEqual(dog.position, dogBefore); assert.deepEqual(ball.position, ballBefore);
-    assert.equal(visitor.userData.reaction, 'greet');
+    const snapshot = () => {
+      const values = [];
+      life.updateMatrixWorld(true);
+      life.traverse(node => values.push(node.matrixWorld.toArray()));
+      return values;
+    };
+    const frozen = snapshot();
+    world.update(.05, true, world.spawn);
+    assert.deepEqual(snapshot(), frozen);
     const gardenerBefore = gardener.position.clone();
     for (let i = 0; i < 60; i++) world.update(.05, false, { x: gardenerBefore.x, z: gardenerBefore.z - 2.5 });
     assert.equal(gardener.userData.reaction, 'wait');
     assert.deepEqual(gardener.position, gardenerBefore);
     world.update(.05, false, { x: gardenerBefore.x, z: gardenerBefore.z - 3.7 });
     assert.equal(gardener.userData.reaction, 'wait');
-    for (let i = 0; i < 20; i++) world.update(.05, false, { x: 0, z: 0 });
+    for (let i = 0; i < 20; i++) world.update(.05, false, world.spawn);
     assert.equal(gardener.userData.reaction, 'none');
-    assert.equal(visitor.userData.reaction, 'none');
-    assert.equal(dog.userData.reaction, 'none');
   } finally { world.dispose(); }
 });
 
-test('the fetch game varies its throws and recovers the ball if the dog keeps it', () => {
+test('the remote car moves with its scan target and stops for nearby visitors', () => {
   const world = createWorld();
   try {
-    const dog = world.group.getObjectByName('Cão robótico');
-    const ball = world.group.getObjectByName('Bola do cachorro');
-    const visitor = world.group.getObjectByName('Visitante robótico');
-    const peaks = [];
-    let peak = null, kept = false, recovered = false;
-    for (let i = 0; i < 2400; i++) {
-      world.update(.05, false, world.spawn);
-      const phase = dog.userData.activity;
-      if (phase === 'fetch') {
-        if (!peak || ball.position.y > peak.y) peak = ball.position.clone();
-      } else if (peak) {
-        peaks.push(peak);
-        peak = null;
-      }
-      if (phase === 'keep') {
-        kept = true;
-        assert.ok(ball.position.distanceTo(dog.position) < 1.6);
-      }
-      if (kept && phase === 'reset') {
-        recovered = true;
-        assert.ok(ball.position.distanceTo(visitor.position) < 1.4);
-      }
-      assert.ok(ball.position.x > 4 && ball.position.x < 13 && ball.position.z > 13 && ball.position.z < 18.7);
-    }
-    assert.ok(recovered);
-    assert.ok(peaks.length > 4);
-    assert.ok(new Set(peaks.map(position => position.y.toFixed(2))).size > 1);
-    assert.ok(new Set(peaks.map(position => position.z.toFixed(2))).size > 1);
+    const car = world.group.getObjectByName('Carrinho de controle remoto');
+    const child = world.group.getObjectByName('Criança com controle remoto');
+    const target = world.targets.find(entry => entry.id === 'vehicle');
+    assert.ok(child);
+    assert.equal(world.group.getObjectByName('Cão robótico'), undefined);
+    const before = car.position.clone();
+    const heading = child.rotation.y;
+    for (let i = 0; i < 120; i++) world.update(.05, false, world.spawn);
+    assert.ok(car.position.distanceTo(before) > 1);
+    assert.ok(Math.abs(child.rotation.y - heading) > .1);
+    assert.equal(target.z, car.position.z);
+    const visitor = { x: target.interactionBounds.maxX + .65, z: car.position.z };
+    assert.equal(nearestTarget(visitor, world.targets)?.id, 'vehicle');
+    const stopped = car.position.clone();
+    for (let i = 0; i < 40; i++) world.update(.05, false, visitor);
+    assert.deepEqual(car.position, stopped);
+    for (let i = 0; i < 40; i++) world.update(.05, false, world.spawn);
+    assert.ok(car.position.distanceTo(stopped) > .5);
   } finally { world.dispose(); }
 });
+
 
 test('birds reserve fruit trees, feed while perched and leave fruit to regrow', () => {
   const world = createWorld();
