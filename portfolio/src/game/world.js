@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { createShapeBatches, createShadowGeometry, createShadowMaterial } from './model-parts.js';
 import { createWorldTexture } from './world-textures.js';
 import { buildForest } from './forest.js';
 import { buildIsland, createStarfield } from './island.js';
@@ -17,66 +19,86 @@ const labs = [
   { id: 'words', name: projects.words.title, accent: 0xffda85, shade: 0x88784d },
 ];
 
+// Give each crown an uneven edge and a shaded underside. The same lobes are
+// reused at different angles so the tree line doesn't repeat a sphere pattern.
+function createCanopyGeometry() {
+  const geometry = new THREE.SphereGeometry(.5, 14, 10);
+  const vertices = geometry.attributes.position;
+  const colors = [];
+  for (let i = 0; i < vertices.count; i++) {
+    const x = vertices.getX(i), y = vertices.getY(i), z = vertices.getZ(i);
+    const ripple = Math.sin(23 * x + 6 * y) * Math.cos(18 * z - 9 * y);
+    const scale = 1 + .105 * ripple + .052 * Math.sin(31 * (x + z) + y);
+    vertices.setXYZ(i, x * scale, y * scale, z * scale);
+    const value = .74 + y * .64 + ripple * .12;
+    colors.push(value, value, value);
+  }
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
 function createBuilder(group) {
   const geometries = {
     box: new THREE.BoxGeometry(),
+    rounded: new RoundedBoxGeometry(1, 1, 1, 2, .32),
+    paver: new RoundedBoxGeometry(1, 1, 1, 1, .145),
+    oval: new THREE.SphereGeometry(.5, 12, 8),
+    arch: new THREE.TorusGeometry(.5, .044, 10, 32, Math.PI),
+    disc: new THREE.CylinderGeometry(.5, .5, 1, 48),
+    trunk: new THREE.CylinderGeometry(.32, .5, 1, 7),
     cylinder: new THREE.CylinderGeometry(.5, .5, 1, 12),
     hex: new THREE.CylinderGeometry(.5, .5, 1, 6),
     diamond: new THREE.OctahedronGeometry(.5),
     leaf: new THREE.IcosahedronGeometry(.5, 0),
-    canopy: new THREE.IcosahedronGeometry(.5, 1),
+    canopy: createCanopyGeometry(),
     islandTop: new THREE.CylinderGeometry(1, 1, 1, 8),
     islandShoulder: new THREE.CylinderGeometry(1, 28 / 29, 1, 8),
     islandBody: new THREE.CylinderGeometry(1, 24 / 28, 1, 8),
     islandTip: new THREE.CylinderGeometry(1, 7 / 24, 1, 8),
     blade: new THREE.ConeGeometry(.5, 1, 3),
-    shadow: new THREE.CircleGeometry(.5, 16),
+    shadow: createShadowGeometry(),
     ring: new THREE.TorusGeometry(.5, .04, 5, 28),
     slimRing: new THREE.TorusGeometry(.5, .002, 5, 48),
   };
   const materials = new Set();
   const textures = new Set();
-  const instances = new Set();
-  const batches = new Map();
-  const transform = new THREE.Object3D();
+  const batches = createShapeBatches(group, geometries);
+  const { shape } = batches;
+  const shadow = createShadowMaterial();
+  materials.add(shadow);
   let disposed = false;
 
   function material(color, luminous = false, map = null) {
     const result = luminous
       ? new THREE.MeshBasicMaterial({ color })
-      : new THREE.MeshStandardMaterial({ color, map, roughness: .9, flatShading: true });
+      : new THREE.MeshStandardMaterial({ color, map, roughness: map ? .93 : .56 });
     if (map) textures.add(map);
     materials.add(result);
     return result;
   }
 
-  function shape(geometry, material, size, position, rotation = [0, 0, 0], parent = group) {
-    transform.position.set(...position);
-    transform.rotation.set(...rotation);
-    transform.scale.set(...size);
-    transform.updateMatrix();
-    const key = `${parent.uuid}:${geometry}:${material.uuid}`;
-    if (!batches.has(key)) batches.set(key, { geometry: geometries[geometry], material, matrices: [], parent });
-    batches.get(key).matrices.push(transform.matrix.clone());
-  }
-
   function sign(name, accent, x, z, size = 1, height = 3.46, parent = group) {
     if (typeof document === 'undefined') return;
     const canvas = document.createElement('canvas');
-    canvas.width = 768;
-    canvas.height = 112;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
-    ctx.fillStyle = '#0b1124';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.fillStyle = '#' + accent.toString(16).padStart(6, '0');
-    ctx.fillRect(0, 0, canvas.width, 5);
-    ctx.fillRect(0, 107, canvas.width, 5);
+    const font = '600 51px system-ui, sans-serif';
+    ctx.font = font;
+    canvas.width = Math.ceil(ctx.measureText(name).width) + 76;
+    canvas.height = 112;
+    ctx.beginPath();
+    ctx.roundRect(3, 3, canvas.width - 6, 106, 50);
+    ctx.fillStyle = '#0b1426';
+    ctx.fill();
+    ctx.strokeStyle = '#' + accent.toString(16).padStart(6, '0');
+    ctx.lineWidth = 5;
+    ctx.stroke();
     ctx.fillStyle = '#effaff';
-    ctx.font = 'bold 44px system-ui, sans-serif';
+    ctx.font = font;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(name, 384, 56, 730);
+    ctx.fillText(name, canvas.width / 2, 54);
     const map = new THREE.CanvasTexture(canvas);
     map.colorSpace = THREE.SRGBColorSpace;
     textures.add(map);
@@ -84,7 +106,8 @@ function createBuilder(group) {
     materials.add(label);
     const sprite = new THREE.Sprite(label);
     sprite.position.set(x, height, z);
-    sprite.scale.set(5.7 * size, .83 * size, 1);
+    sprite.userData.width = .83 * canvas.width / canvas.height;
+    sprite.scale.set(sprite.userData.width * size, .83 * size, 1);
     sprite.userData.signSize = size;
     parent.add(sprite);
     return sprite;
@@ -92,24 +115,16 @@ function createBuilder(group) {
 
   return {
     shape,
+    shadow: (x, y, z, width, depth, parent) =>
+      shape('shadow', shadow, [width, depth, 1], [x, y, z], [-Math.PI / 2, 0, 0], parent),
     box: (material, size, position, rotation) => shape('box', material, size, position, rotation),
     material,
     sign,
-    finish() {
-      for (const { geometry, material, matrices, parent } of batches.values()) {
-        const mesh = new THREE.InstancedMesh(geometry, material, matrices.length);
-        matrices.forEach((matrix, i) => mesh.setMatrixAt(i, matrix));
-        mesh.instanceMatrix.needsUpdate = true;
-        mesh.computeBoundingSphere();
-        parent.add(mesh);
-        instances.add(mesh);
-      }
-    },
+    finish: batches.finish,
     dispose() {
       if (disposed) return;
       disposed = true;
-      instances.forEach(mesh => mesh.dispose());
-      Object.values(geometries).forEach(geometry => geometry.dispose());
+      batches.dispose();
       materials.forEach(material => material.dispose());
       textures.forEach(texture => texture.dispose());
     },
@@ -126,32 +141,22 @@ function buildLab(builder, palette, lab, bench) {
   const s = (geometry, m, size, [dx, y, dz], rotation) => shape(geometry, m, size, [x + dx, y, z + dz], rotation);
 
   // Flush deck markings extend beyond the bench. Its pillars and worktop fit its collider.
-  s('hex', shade, [8.7, .022, 8.7], [0, .003, 0], [0, Math.PI / 6, 0]);
-  s('hex', pavement, [8.48, .019, 8.48], [0, .015, 0], [0, Math.PI / 6, 0]);
-  s('hex', inset, [7.95, .017, 7.95], [0, .026, 0], [0, Math.PI / 6, 0]);
+  s('disc', shade, [6.84, .018, 6.84], [0, .005, 0]);
+  s('disc', pavement, [6.62, .015, 6.62], [0, .016, 0]);
+  s('disc', inset, [6.14, .014, 6.14], [0, .025, 0]);
+  builder.shadow(x, .038, z, 4.8, 3.3);
   for (const side of [-1, 1]) {
-    b(accent, [.065, .01, 2.7], [side * 3.1, .043, 0]);
-    b(shade, [.43, .01, .045], [side * 3.1, .043, -1.4]);
-    b(shade, [.43, .01, .045], [side * 3.1, .043, 1.4]);
-    b(accent, [.45, .01, .07], [side * .85, .044, -Math.sign(z) * 3.28]);
-    b(road, [.28, 2.72, .24], [side * 1.33, 1.4, -.84]);
-    b(accent, [.045, 2.62, .027], [side * 1.33, 1.4, -.71]);
+    s('cylinder', road, [.32, 1.46, .32], [side * 1.32, .78, -.75]);
+    s('cylinder', shell, [.38, .68, .38], [side * 1.32, 1.05, -.75]);
+    s('cylinder', accent, [.37, .12, .37], [side * 1.32, 1.44, -.75]);
+    s('oval', accent, [.26, .09, .26], [side * 2.56, .05, 0]);
   }
-  b(road, [2.99, .24, .36], [0, 2.87, -.76]);
-  b(shade, [3.35, .17, .84], [0, 3.03, -.53]);
-  b(accent, [3.35, .048, .043], [0, 3.04, -.09]);
-  for (const side of [-1, 1]) {
-    b(shell, [.34, 1.05, .31], [side * 1.3, 1.15, -.79]);
-    b(shell, [.84, .28, .86], [side * 1.15, 3.06, -.53]);
-    b(palette.green, [.9, .06, .88], [side * 1.13, 3.23, -.53]);
-    b(palette.soil, [.06, 1.65, .05], [side * 1.41, 1.35, -.65], [0, 0, side * .035]);
-  }
-  b(road, [2.96, .49, 1.78], [0, .29, .07]);
-  b(shade, [2.98, .12, 1.86], [0, .57, .06]);
-  b(black, [2.82, .1, 1.7], [0, .675, .06]);
-  b(accent, [2.57, .035, .028], [0, .552, .977]);
-  b(marking, [.23, .057, .026], [-1.18, .225, .971]);
-  b(marking, [.23, .057, .026], [1.18, .225, .971]);
+  s('arch', shell, [2.64, 2.64, 3], [0, 1.5, -.75]);
+  s('arch', accent, [2.4, 2.4, 1.4], [0, 1.5, -.67]);
+  s('disc', road, [2.89, .55, 1.85], [0, .32, .06]);
+  s('disc', shade, [2.97, .23, 1.96], [0, .48, .02]);
+  s('disc', accent, [2.99, .077, 1.96], [0, .593, .02]);
+  s('disc', black, [3, .1, 1.96], [0, .675, .02]);
   sign(lab.name, lab.accent, x, z + .13);
 
   if (lab.id === 'rag') {
@@ -171,8 +176,10 @@ function buildLab(builder, palette, lab, bench) {
       b(shade, [.2, 1, .32], [side * .91, 1.18, -.02]);
       b(accent, [.04, .93, .042], [side * .799, 1.18, .082]);
     }
-    b(shade, [2.02, .22, .42], [0, 1.68, -.01]);
-    b(accent, [1.57, .032, .055], [0, 1.56, .09]);
+    s('rounded', shade, [2.02, .28, .42], [0, 1.68, -.01]);
+    s('oval', black, [.63, .61, .4], [0, 1.66, .13]);
+    s('ring', accent, [.4, .4, .45], [0, 1.66, .327]);
+    s('oval', clearBlue, [.22, .22, .09], [0, 1.66, .32]);
     s('hex', shell, [.74, .11, .74], [0, .79, .12]);
     s('diamond', pink, [.37, .47, .37], [0, 1.03, .12], [0, .8, .2]);
     b(accent, [1.4, .02, .03], [0, .74, .46]);
@@ -188,11 +195,10 @@ function buildLab(builder, palette, lab, bench) {
       b(shell, [.16, .31, .2], [side * .32, 1.18, .02], [0, 0, side * .33]);
       b(black, [.19, .16, .33], [side * .17, .96, .02]);
     }
-    b(shell, [.46, .27, .32], [0, 1.16, .02]);
-    b(shade, [.28, .08, .24], [0, 1.33, .02]);
-    b(shell, [.49, .29, .37], [0, 1.51, .02]);
-    b(black, [.36, .13, .04], [0, 1.51, .212]);
-    b(accent, [.23, .057, .04], [0, 1.52, .24]);
+    s('oval', shell, [.54, .42, .43], [0, 1.17, .02]);
+    s('rounded', shell, [.62, .45, .49], [0, 1.55, .02]);
+    s('rounded', black, [.53, .29, .17], [0, 1.56, .223]);
+    for (const side of [-1, 1]) s('oval', accent, [.075, .11, .05], [side * .105, 1.57, .31]);
   }
 
   if (lab.id === 'carla') {
@@ -209,13 +215,21 @@ function buildLab(builder, palette, lab, bench) {
     s('hex', clearBlue, [.93, .04, .93], [-.67, .825, -.18]);
   }
   if (lab.id === 'quantum') {
-    for (const y of [1.1, 1.48, 1.86]) s('ring', accent, [1.3, 1.3, .4], [0, y, 0], [Math.PI / 2.8, y, 0]);
-    s('diamond', accent, [.42, .72, .42], [0, 1.51, 0]);
+    s('disc', shade, [1.21, .15, 1.21], [0, .8, 0]);
+    for (const tilt of [-1.05, 0, 1.05]) {
+      s('ring', accent, [1.76, .75, .56], [0, 1.58, 0], [.28, 0, tilt]);
+      s('oval', shell, [.19, .19, .19], [.88 * Math.cos(tilt), 1.58 + .85 * Math.sin(tilt), .24 * Math.sin(tilt)]);
+    }
+    s('oval', clearBlue, [.43, .43, .43], [0, 1.58, 0]);
   }
   if (lab.id === 'words') {
-    for (const [i, x] of [-.86, 0, .86].entries()) {
-      b(i === 1 ? accent : shell, [.62, .5, .55], [x, .98 + (i % 2) * .28, .02], [0, (i - 1) * .15, 0]);
-      b(black, [.21, .11, .03], [x, 1.02 + (i % 2) * .28, .31]);
+    const letters = ['111101111101101', '110101110101110', '111100100100111'];
+    for (const [i, dx] of [-.83, 0, .83].entries()) {
+      const y = i === 1 ? 1.39 : 1.14;
+      s('cylinder', i === 1 ? accent : shell, [.84, .29, .84], [dx, y, .04], [Math.PI / 2, 0, 0]);
+      for (let j = 0; j < 15; j++) {
+        if (letters[i][j] === '1') b(black, [.107, .096, .034], [dx + (j % 3 - 1) * .105, y + (2 - Math.floor(j / 3)) * .094, .194]);
+      }
     }
   }
 }
@@ -225,15 +239,21 @@ function buildVehicle(builder, palette, origin, scale, color, parent) {
   const { black, clearBlue, shell, pink } = palette;
   const position = offset => origin.map((value, i) => value + offset[i] * scale);
   const scaleSize = size => size.map(value => value * scale);
-  const b = (material, size, offset) => shape('box', material, scaleSize(size), position(offset), undefined, parent);
-  b(black, [1.22, .18, .62], [0, .16, 0]);
-  b(color, [1.29, .22, .66], [0, .27, 0]);
-  b(clearBlue, [.61, .22, .55], [-.08, .47, 0]);
-  b(color, [.58, .078, .56], [-.105, .573, 0]);
-  for (const end of [-1, 1]) {
-    for (const side of [-1, 1]) {
-      shape('cylinder', black, scaleSize([.29, .14, .29]), position([end * .42, .145, side * .33]), [Math.PI / 2, 0, 0], parent);
-      b(end > 0 ? shell : pink, [.028, .07, .135], [end * .655, .297, side * .214]);
+  const part = (kind, material, size, offset, rotation) =>
+    shape(kind, material, scaleSize(size), position(offset), rotation, parent);
+  builder.shadow(origin[0], origin[1] + .015, origin[2], 1.84 * scale, 1.15 * scale, parent);
+  part('rounded', black, [1.25, .19, .63], [0, .165, 0]);
+  part('rounded', color, [1.32, .29, .69], [0, .28, 0]);
+  part('oval', black, [.97, .52, .607], [-.07, .341, 0]);
+  part('oval', color, [.58, .12, .48], [-.11, .558, 0]);
+  for (const side of [-1, 1]) {
+    part('oval', clearBlue, [.59, .177, .079], [-.083, .463, side * .252]);
+    part('rounded', color, [.048, .22, .05], [-.105, .46, side * .272]);
+    for (const end of [-1, 1]) {
+      const axle = [Math.PI / 2, 0, 0];
+      part('cylinder', black, [.332, .136, .332], [end * .42, .166, side * .322], axle);
+      part('cylinder', shell, [.18, .025, .18], [end * .42, .166, side * .387], axle);
+      part('oval', end > 0 ? shell : pink, [.077, .09, .157], [end * .621, .316, side * .18]);
     }
   }
 }
@@ -247,32 +267,38 @@ function buildScanDisplays(builder, palette) {
     const b = (material, size, [dx, y, dz], rotation) => box(material, size, [displayX + dx, y, z + dz], rotation);
     const s = (geometry, material, size, [dx, y, dz], rotation) => shape(geometry, material, size, [displayX + dx, y, z + dz], rotation);
 
-    shape('hex', road, [.94, .013, .94], [x, .05, z]);
+    shape('disc', road, [.94, .013, .94], [x, .05, z]);
     box(marking, [.14, .009, .045], [x, .063, z - .29]);
     box(cyan, [.14, .009, .045], [x, .063, z + .29]);
-    b(road, [1.37, .21, 1.18], [0, .11, 0]);
-    b(shade, [1.31, .07, 1.12], [0, .25, 0]);
-    b(marking, [.8, .034, .02], [0, .199, .6]);
+    builder.shadow(displayX, .037, z, 2.32, 1.92);
+    s('disc', road, [1.37, .21, 1.18], [0, .11, 0]);
+    s('disc', shade, [1.31, .07, 1.12], [0, .25, 0]);
+    s('disc', marking, [1.35, .025, 1.16], [0, .209, 0]);
 
     if (id === 'plant') {
-      s('hex', shell, [.66, .43, .66], [0, .5, 0]);
-      s('hex', soil, [.59, .045, .59], [0, .72, 0]);
-      b(green, [.088, .75, .088], [0, 1.06, 0]);
-      s('leaf', mint, [.48, .31, .31], [-.15, 1.1, 0], [0, 0, -.48]);
-      s('leaf', green, [.52, .33, .31], [.16, 1.26, 0], [0, 0, .45]);
-      s('leaf', mint, [.33, .49, .29], [-.04, 1.41, .04], [0, 0, .44]);
+      s('oval', shell, [.72, .62, .72], [0, .516, 0]);
+      s('cylinder', shell, [.71, .105, .71], [0, .72, 0]);
+      s('cylinder', soil, [.62, .045, .62], [0, .759, 0]);
+      s('cylinder', green, [.059, .75, .059], [0, 1.13, 0]);
+      for (let i = 0; i < 8; i++) {
+        const a = i * 2.4;
+        s('oval', i % 2 ? green : mint, [.55, .102, .26],
+          [.21 * Math.cos(a), 1 + .078 * i, -.21 * Math.sin(a)], [0, a, .41 + .07 * i]);
+      }
+      s('oval', pink, [.19, .23, .19], [0, 1.62, 0]);
     }
 
     if (id === 'antenna') {
-      s('hex', shell, [.55, .16, .55], [0, .37, 0]);
-      b(shade, [.105, 1.26, .1], [0, .95, 0]);
-      b(shell, [.69, .11, .095], [0, 1.45, 0], [0, 0, -.29]);
-      b(cyan, [.39, .054, .052], [.02, 1.57, .03], [0, 0, -.29]);
-      s('ring', shell, [.58, .58, .54], [0, 1.22, 0], [-.61, 0, -.29]);
+      s('disc', shell, [.62, .16, .62], [0, .37, 0]);
+      s('cylinder', shade, [.125, .84, .125], [0, .85, 0]);
+      s('oval', shell, [.95, .95, .29], [0, 1.28, 0], [-.82, 0, -.29]);
+      s('ring', cyan, [.85, .85, .52], [0, 1.35, .07], [-.82, 0, -.29]);
+      s('cylinder', shade, [.044, .42, .044], [0, 1.46, .17], [.75, 0, 0]);
+      s('oval', cyan, [.15, .15, .15], [0, 1.64, .34]);
     }
 
     if (id === 'crate') {
-      b(soil, [.85, .72, .78], [0, .645, 0]);
+      s('paver', soil, [.85, .72, .78], [0, .645, 0]);
       for (const y of [.33, .97]) b(orange, [.9, .07, .84], [0, y, 0]);
       for (const side of [-1, 1]) {
         b(shade, [.077, .68, .84], [side * .416, .65, 0]);
@@ -285,7 +311,35 @@ function buildScanDisplays(builder, palette) {
   }));
 }
 
-export function createWorld() {
+function buildGuide(builder, palette, x, z) {
+  const { road, shell, orange, black, cyan } = palette;
+  const part = (kind, material, size, y, dz = 0, dx = 0, rotation) =>
+    builder.shape(kind, material, size, [x + dx, y, z + dz], rotation);
+  builder.shadow(x, .076, z, 2.35, 1.69);
+  part('disc', road, [1.5, .19, 1.25], .1);
+  part('disc', cyan, [1.44, .043, 1.2], .19);
+  part('oval', orange, [.9, .89, .67], 1.08);
+  part('oval', black, [.35, .35, .1], 1.09, .33);
+  part('rounded', cyan, [.058, .136, .035], 1.055, .39);
+  part('oval', cyan, [.073, .073, .04], 1.185, .38);
+  part('cylinder', road, [.37, .26, .37], 1.49);
+  part('rounded', shell, [1.02, .72, .82], 1.89);
+  part('rounded', black, [.88, .48, .35], 1.92, .28, 0, [-.15, 0, 0]);
+  part('oval', orange, [1.07, .24, .97], 2.2, .086);
+  part('oval', road, [.88, .39, .76], 2.26);
+  for (const side of [-1, 1]) {
+    part('oval', cyan, [.116, .174, .061], 1.95, .452, side * .184);
+    part('oval', orange, [.19, .35, .35], 1.88, 0, side * .492);
+    part('rounded', shell, [.25, .61, .29], .57, 0, side * .207);
+    part('rounded', black, [.32, .2, .47], .31, .056, side * .207);
+    part('oval', road, [.27, .31, .33], 1.29, 0, side * .445);
+    part('rounded', shell, [.237, .49, .262], 1.034, .06, side * .53, [-.23, 0, side * .19]);
+    part('oval', black, [.235, .25, .268], .785, .12, side * .57);
+  }
+  builder.sign(guideTarget.label, 0xf1ca77, x, z, .81);
+}
+
+export function createWorld({ shadowSize = 2048 } = {}) {
   const group = new THREE.Group();
   group.name = 'Ilha do bosque artificial';
   const builder = createBuilder(group);
@@ -295,10 +349,10 @@ export function createWorld() {
   const grassMap = createWorldTexture('grass');
   const stoneMap = createWorldTexture('stone');
   const palette = {
-    pavement: material(0xb5b69c, false, stoneMap), inset: material(0x88a665, false, grassMap),
-    road: material(0x2f4649), black: material(0x182e34), shade: material(0x657e79),
+    pavement: material(0xe3decb, false, stoneMap), inset: material(0x68a879, false, grassMap),
+    road: material(0x304458), black: material(0x182e34), shade: material(0x657e79),
     marking: material(0xb3cdc2, true), cyan: material(0x71e5d8, true),
-    shell: material(0xc7d8cb), clearBlue: material(0x72b8cb, true), pink: material(0xec9b9d, true),
+    shell: material(0xe5eced), clearBlue: material(0x72b8cb, true), pink: material(0xec9b9d, true),
     orange: material(0xe9b776), soil: material(0x8b7155), green: material(0x638b54), mint: material(0x8cbaa0),
   };
 
@@ -318,18 +372,12 @@ export function createWorld() {
     builder.shape('box', palette.road, [.035, .32, .035], [-.25, .59, 0], [0, 0, .18], parent);
   });
   const guideX = guideTarget.x, guideZ = guideTarget.z - 1.65;
-  const guidePart = (material, size, y, z = 0, x = 0) => builder.box(material, size, [guideX + x, y, guideZ + z]);
-  guidePart(palette.road, [1.5, .18, 1.25], .09);
-  guidePart(palette.orange, [.82, .69, .55], 1.05);
-  guidePart(palette.shell, [.94, .53, .64], 1.74);
-  guidePart(palette.black, [.79, .24, .06], 1.77, .32);
-  guidePart(palette.cyan, [.52, .08, .07], 1.79, .35);
-  for (const side of [-1, 1]) {
-    guidePart(palette.shell, [.24, .55, .24], .49, 0, side * .22);
-    guidePart(palette.shell, [.21, .64, .25], 1.03, 0, side * .56);
-  }
-  builder.sign(guideTarget.label, 0xf1ca77, guideX, guideZ);
+  buildGuide(builder, palette, guideX, guideZ);
   builder.finish();
+  // Moving models live under their own pivots and stay out of the static map.
+  for (const mesh of group.children) {
+    if (mesh.isInstancedMesh && mesh.receiveShadow) mesh.castShadow = true;
+  }
 
   const marker = new THREE.Mesh(new THREE.ConeGeometry(.47, .92, 4), material(0xffd565, true));
   marker.name = 'Destino indicado pelo guia';
@@ -342,10 +390,18 @@ export function createWorld() {
     if (destination) marker.position.set(destination.x, 4.7, destination.z);
   }
 
-  const sky = new THREE.HemisphereLight(0xd7ebe3, 0x607554, 2.0);
-  const key = new THREE.DirectionalLight(0xffedcf, 2.2);
-  key.position.set(-14, 20, 9);
-  const underside = new THREE.DirectionalLight(0x8ebbdc, 1.5);
+  const sky = new THREE.HemisphereLight(0xe0efff, 0x9da896, 1.55);
+  const key = new THREE.DirectionalLight(0xffedce, 2.65);
+  key.position.set(-28, 42, 19);
+  key.castShadow = true;
+  key.shadow.mapSize.set(shadowSize, shadowSize);
+  Object.assign(key.shadow.camera, { left: -30, right: 30, top: 30, bottom: -30, near: 12, far: 92 });
+  key.shadow.camera.updateProjectionMatrix();
+  key.shadow.normalBias = .035;
+  key.shadow.bias = -.00025;
+  key.shadow.radius = 2.5;
+  key.shadow.intensity = .64;
+  const underside = new THREE.DirectionalLight(0x8ebbdc, 1.1);
   underside.position.set(20, -15, 40);
   group.add(sky, key, underside);
   const stars = createStarfield();
@@ -359,6 +415,7 @@ export function createWorld() {
     if (disposed) return;
     disposed = true;
     builder.dispose();
+    key.dispose();
     stars.geometry.dispose();
     stars.material.dispose();
     life.dispose();
@@ -375,7 +432,7 @@ export function createWorld() {
       const position = label === pizzaCart.sign ? pizzaCart.root.position : label.position;
       const distance = Math.hypot(playerPosition.x - position.x, playerPosition.z - position.z);
       const scale = label.userData.signSize * (1 + 1.2 * Math.max(0, Math.min(1, (10 - distance) / 6)));
-      label.scale.set(5.7 * scale, .83 * scale, 1);
+      label.scale.set(label.userData.width * scale, .83 * scale, 1);
     }
   }
 

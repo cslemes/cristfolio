@@ -322,6 +322,40 @@ test('the pizza cart moves the scan target, stops for visitors and stays inside 
   }
 });
 
+test('the explorer keeps its shadow grounded and releases shared parts once', () => {
+  const robot = createRobot();
+  const resources = new Map();
+  robot.group.traverse(mesh => {
+    if (!mesh.isInstancedMesh) return;
+    for (const resource of [mesh, mesh.geometry, mesh.material]) {
+      if (resources.has(resource)) continue;
+      resources.set(resource, 0);
+      resource.addEventListener('dispose', () => resources.set(resource, resources.get(resource) + 1));
+    }
+  });
+  const pose = (time, reducedMotion) => {
+    robot.update({ position: { x: 1, z: 2 }, moving: true, time, reducedMotion });
+    robot.group.updateMatrixWorld(true);
+    const matrices = [];
+    robot.group.traverse(node => {
+      if (node.isInstancedMesh) matrices.push(node.matrixWorld.toArray());
+    });
+    return matrices;
+  };
+  try {
+    const shadow = robot.group.children.find(node => node.material?.transparent);
+    const resting = pose(0, true);
+    const ground = shadow.matrixWorld.clone();
+    assert.notDeepEqual(pose(1, false), resting);
+    assert.deepEqual(shadow.matrixWorld, ground);
+    assert.deepEqual(pose(1, true), resting);
+  } finally {
+    robot.dispose();
+    robot.dispose();
+  }
+  assert.deepEqual(new Set(resources.values()), new Set([1]));
+});
+
 test('robot follows position and faces travel, then retains facing at rest', () => {
   const robot = createRobot();
   try {

@@ -1,75 +1,71 @@
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { createShapeBatches, createShadowGeometry, createShadowMaterial } from './model-parts.js';
 
 export function createRobot() {
   const group = new THREE.Group();
   group.name = 'Robô explorador';
   const body = new THREE.Group();
   group.add(body);
-  const geometries = new Set();
-  const materials = new Set();
-  const makeMaterial = (color, emissive = 0) => {
-    const material = new THREE.MeshStandardMaterial({ color, emissive, emissiveIntensity: .75, roughness: .43 });
-    materials.add(material);
-    return material;
-  };
-  const shell = makeMaterial(0xbad5e8, 0x1e3546);
-  const dark = makeMaterial(0x182236, 0x080f1e);
-  const orange = makeMaterial(0xff9461, 0xbf4a16);
-  const cyan = makeMaterial(0x9bffff, 0x39dbea);
-  const boxGeometry = new THREE.BoxGeometry();
-  const sphereGeometry = new THREE.IcosahedronGeometry(.5, 0);
-  const cylinderGeometry = new THREE.CylinderGeometry(.5, .5, 1, 12);
-  [boxGeometry, sphereGeometry, cylinderGeometry].forEach(geometry => geometries.add(geometry));
+  const batches = createShapeBatches(body, {
+    shell: new RoundedBoxGeometry(1, 1, 1, 2, .415),
+    cylinder: new THREE.CylinderGeometry(.5, .5, 1, 12),
+    oval: new THREE.SphereGeometry(.5, 20, 12),
+    shadow: createShadowGeometry(),
+  });
+  const shell = new THREE.MeshStandardMaterial({ color: 0xe0f2ff, roughness: .36 });
+  const dark = new THREE.MeshStandardMaterial({ color: 0x10192d, roughness: .22, metalness: .22 });
+  const orange = new THREE.MeshStandardMaterial({ color: 0xff722e, emissive: 0x8a2406, roughness: .4 });
+  const cyan = new THREE.MeshBasicMaterial({ color: 0x63ffff });
+  const shadow = createShadowMaterial();
+  const part = (parent, material, size, position, rotation) =>
+    batches.shape('shell', material, size, position, rotation, parent);
+  const { shape } = batches;
+  shape('shadow', shadow, [1.9, 1.28, 1], [0, .072, 0], [-Math.PI / 2, 0, 0], group);
 
-  function part(parent, material, size, position, geometry = boxGeometry) {
-    const mesh = new THREE.Mesh(geometry, material);
-    mesh.scale.set(...size);
-    mesh.position.set(...position);
-    parent.add(mesh);
-    return mesh;
-  }
+  // Chest plate, illuminated badge and rear power pack.
+  shape('oval', dark, [.71, .63, .58], [0, .78, 0]);
+  shape('oval', shell, [.69, .55, .42], [0, .8, .14]);
+  shape('cylinder', orange, [.255, .06, .255], [0, .84, .339], [Math.PI / 2, 0, 0]);
+  shape('oval', cyan, [.145, .145, .065], [0, .84, .369]);
+  part(body, orange, [.5, .46, .3], [0, .81, -.24]);
+  part(body, dark, [.37, .24, .085], [0, .82, -.364]);
+  for (const y of [.78, .86]) part(body, cyan, [.21, .038, .035], [0, y, -.399]);
 
-  const shadow = new THREE.Mesh(new THREE.CircleGeometry(.61, 20), new THREE.MeshBasicMaterial({
-    color: 0x030511, opacity: .62, transparent: true, depthWrite: false,
-  }));
-  shadow.rotation.x = -Math.PI / 2;
-  shadow.position.y = .025;
-  shadow.scale.y = .67;
-  group.add(shadow);
-  geometries.add(shadow.geometry);
-  materials.add(shadow.material);
+  shape('cylinder', dark, [.36, .21, .36], [0, 1.05, 0]);
+  part(body, shell, [1.06, .77, .86], [0, 1.48, 0]);
+  part(body, dark, [.94, .57, .41], [0, 1.52, .292], [-.16, 0, 0]);
+  part(body, cyan, [.13, .036, .035], [0, 1.43, .476]);
+  part(body, dark, [.52, .2, .14], [0, 1.5, -.39]);
+  part(body, cyan, [.33, .07, .04], [0, 1.51, -.462]);
+  shape('oval', dark, [.18, .14, .18], [.25, 1.8, -.1]);
+  shape('cylinder', orange, [.05, .25, .05], [.25, 1.96, -.1]);
+  shape('oval', orange, [.215, .215, .215], [.25, 2.1, -.1]);
 
-  part(body, dark, [.67, .48, .49], [0, .68, 0]);
-  part(body, shell, [.52, .31, .05], [0, .68, .26]);
-  part(body, orange, [.13, .095, .06], [0, .68, .3]);
-  part(body, dark, [.29, .12, .28], [0, .94, 0], cylinderGeometry);
-  part(body, shell, [.89, .54, .62], [0, 1.22, 0]);
-  part(body, dark, [.74, .29, .045], [0, 1.23, .327]);
-  part(body, cyan, [.135, .12, .035], [-.17, 1.245, .354]);
-  part(body, cyan, [.135, .12, .035], [.17, 1.245, .354]);
-  part(body, shell, [.52, .17, .058], [0, 1.22, -.32]);
-  part(body, cyan, [.29, .055, .035], [0, 1.25, -.36]);
-  part(body, orange, [.055, .24, .055], [.27, 1.59, -.1], cylinderGeometry);
-  part(body, orange, [.17, .17, .17], [.27, 1.75, -.1], sphereGeometry);
   const arms = [];
   const legs = [];
   for (const side of [-1, 1]) {
-    part(body, orange, [.16, .21, .22], [side * .46, 1.22, 0]);
+    part(body, cyan, [.112, .185, .05], [side * .19, 1.565, .491], [-.16, 0, 0]);
+    shape('oval', orange, [.24, .41, .41], [side * .495, 1.47, 0]);
+    shape('oval', dark, [.125, .23, .23], [side * .57, 1.47, 0]);
     const arm = new THREE.Group();
-    arm.position.set(side * .4, .79, 0);
+    arm.position.set(side * .39, .92, 0);
     body.add(arm);
-    part(arm, orange, [.20, .2, .25], [side * .075, 0, 0]);
-    part(arm, shell, [.19, .32, .2], [side * .105, -.18, 0]);
-    part(arm, dark, [.17, .13, .16], [side * .105, -.39, 0]);
+    part(arm, orange, [.28, .29, .32], [side * .02, -.04, 0]);
+    part(arm, dark, [.17, .29, .18], [side * .06, -.2, .01]);
+    part(arm, shell, [.23, .33, .25], [side * .09, -.32, .025]);
+    part(arm, dark, [.2, .2, .23], [side * .095, -.51, .05]);
     arms.push(arm);
     const leg = new THREE.Group();
-    leg.position.set(side * .185, .48, 0);
+    leg.position.set(side * .19, .51, 0);
     body.add(leg);
-    part(leg, shell, [.21, .27, .23], [0, -.14, 0]);
-    part(leg, dark, [.26, .15, .38], [0, -.385, .055]);
-    part(leg, orange, [.18, .061, .06], [0, -.377, .265]);
+    part(leg, dark, [.19, .33, .21], [0, -.08, 0]);
+    part(leg, shell, [.245, .31, .285], [0, -.19, 0]);
+    part(leg, dark, [.31, .22, .46], [0, -.39, .055]);
+    part(leg, orange, [.265, .12, .22], [0, -.37, .185]);
     legs.push(leg);
   }
+  batches.finish();
 
   let positioned = false;
   let disposed = false;
@@ -94,8 +90,8 @@ export function createRobot() {
     dispose() {
       if (disposed) return;
       disposed = true;
-      geometries.forEach(geometry => geometry.dispose());
-      materials.forEach(material => material.dispose());
+      batches.dispose();
+      for (const material of [shell, dark, orange, cyan, shadow]) material.dispose();
     },
   };
 }

@@ -1,5 +1,5 @@
 import {
-  Color, PerspectiveCamera, Scene, WebGLRenderer,
+  Color, PCFShadowMap, PerspectiveCamera, Scene, WebGLRenderer,
 } from 'three';
 import { createFollowCamera } from './camera.js';
 import { createInput } from './input.js';
@@ -16,6 +16,11 @@ export function startGame({ container, joystick, onNearby, onMode, onFailure, on
   const context = canvas.getContext('webgl2', { ...settings, alpha: false });
   if (!context) throw new Error('WebGL 2 unavailable');
   const renderer = new WebGLRenderer({ canvas, context, ...settings });
+  // Only fixed scenery casts into the map. Moving actors use contact shadows.
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = PCFShadowMap;
+  renderer.shadowMap.autoUpdate = false;
+  renderer.shadowMap.needsUpdate = true;
   const controller = new AbortController();
   const options = { signal: controller.signal };
   const state = createState();
@@ -128,7 +133,7 @@ export function startGame({ container, joystick, onNearby, onMode, onFailure, on
   }
 
   try {
-    world = createWorld();
+    world = createWorld({ shadowSize: mobile ? 1024 : 2048 });
     robot = createRobot();
     scene.add(world.group, robot.group);
     position = { ...world.spawn };

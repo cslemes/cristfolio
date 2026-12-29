@@ -20,7 +20,7 @@ export function createDeerForaging(group, part, deer) {
     const blades = Array.from({ length: 19 }, (_, i) => {
       const angle = i * 2.4, radius = Math.sqrt(i / 19) * .76;
       const height = .26 + (i % 5) * .075;
-      const mesh = part(root, 6, [.065, height, .085], [Math.cos(angle) * radius, height / 2, Math.sin(angle) * radius], Math.sin(i) * .23);
+      const mesh = part(root, 6, [.065, height, .085], [Math.cos(angle) * radius, height / 2, Math.sin(angle) * radius], Math.sin(i) * .23, 'tip');
       return { mesh, height };
     });
     return { root, blades, trailIndex, rest: 0 };

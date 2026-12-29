@@ -73,16 +73,17 @@ export function createParkActivities(group, part, gardener, fruitTrees) {
   const birds = Array.from({ length: 4 }, (_, i) => {
     const root = new Group(); root.name = `Pássaro robótico ${i + 1}`;
     root.userData = { parkBird: true, activity: 'fly' }; group.add(root);
-    part(root, i % 2 ? 4 : 0, [.24, .25, .65], [0, 0, 0]);
-    const head = new Group(); head.position.z = .16; root.add(head);
-    part(head, 3, [.13, .1, .24], [0, .02, .26]);
-    part(head, 2, [.26, .07, .13], [0, .11, -.01]);
-    part(root, 1, [.35, .07, .3], [0, 0, -.4]);
+    part(root, i % 2 ? 4 : 0, [.31, .3, .81], [0, 0, 0], 0, 'oval');
+    const head = new Group(); head.position.set(0, .076, .25); root.add(head);
+    part(head, 0, [.27, .26, .28], [0, 0, 0], 0, 'oval');
+    part(head, 3, [.128, .23, .11], [0, -.016, .186], Math.PI / 2, 'tip');
+    for (const side of [-1, 1]) part(head, 1, [.058, .062, .065], [side * .11, .022, .054], 0, 'oval');
+    part(root, 1, [.31, .07, .39], [0, 0, -.38], .16, 'oval');
     for (const side of [-1, 1]) part(root, 3, [.07, .06, .19], [side * .075, -.16, .04]);
     const wings = [-1, 1].map(side => {
       const wing = new Group(); wing.position.x = side * .12; root.add(wing);
-      part(wing, i % 2 ? 0 : 4, [.85, .07, .38], [side * .42, 0, -.05]);
-      part(wing, 2, [.3, .04, .4], [side * .75, 0, -.05]);
+      part(wing, i % 2 ? 0 : 4, [.93, .11, .4], [side * .36, 0, -.05], 0, 'oval').rotation.y = side * .18;
+      part(wing, 2, [.35, .056, .22], [side * .746, 0, -.14], 0, 'oval').rotation.y = side * .25;
       return wing;
     });
     const angle = i * Math.PI / 2;

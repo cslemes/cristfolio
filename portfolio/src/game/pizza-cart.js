@@ -18,15 +18,16 @@ export function createPizzaCart(group, builder, palette, target) {
   const scanner = new Group();
   group.add(scanner);
   const { road, shade, marking, cyan, shell, orange, soil, pink } = palette;
-  const box = (material, size, position, parent = root, rotation) => builder.shape('box', material, size, position, rotation, parent);
+  const box = (material, size, position, parent = root, rotation) => builder.shape('paver', material, size, position, rotation, parent);
   const cylinder = (material, size, position, parent = root, rotation) => builder.shape('cylinder', material, size, position, rotation, parent);
-  builder.shape('hex', road, [.94, .013, .94], [0, .05, 0], undefined, scanner);
+  builder.shape('disc', road, [.94, .013, .94], [0, .05, 0], undefined, scanner);
   box(cyan, [.17, .009, .05], [0, .063, .29], scanner);
   box(road, [1.32, .49, .69], [0, .45, .39]);
   box(shade, [1.49, .12, .78], [0, .75, .39]);
   box(shade, [.86, .07, .12], [0, .79, -.13]);
   for (let i = 0; i < 6; i++) box(i % 2 ? shell : orange, [.21, .14, .04], [(i - 2.5) * .21, .62, .75]);
 
+  builder.shadow(0, .07, .15, 2.55, 2.34, root);
   const wheels = [], legs = [];
   for (const side of [-1, 1]) {
     const wheel = new Group(); wheel.position.set(side * .7, .245, .38); root.add(wheel); wheels.push(wheel);
@@ -34,28 +35,35 @@ export function createPizzaCart(group, builder, palette, target) {
     cylinder(shade, [.33, .16, .33], [0, 0, 0], wheel, [0, 0, Math.PI / 2]);
     box(marking, [.025, .27, .045], [side * .084, 0, 0], wheel);
 
-    const leg = new Group(); leg.position.set(side * .19, .52, -.58); root.add(leg); legs.push(leg);
-    box(road, [.19, .48, .23], [0, -.24, 0], leg);
-    box(shell, [.22, .09, .33], [0, -.46, .04], leg);
-    box(shell, [.18, .55, .22], [side * .42, .88, -.31], root, [-.77, 0, 0]);
-    box(road, [.19, .14, .2], [side * .4, .74, -.09]);
+    const leg = new Group(); leg.position.set(side * .168, .57, -.58); root.add(leg); legs.push(leg);
+    builder.shape('rounded', road, [.196, .58, .242], [0, -.207, 0], undefined, leg);
+    builder.shape('rounded', shell, [.24, .154, .35], [0, -.47, .045], undefined, leg);
+    builder.shape('oval', road, [.3, .3, .3], [side * .324, 1.043, -.484], undefined, root);
+    builder.shape('rounded', shell, [.205, .565, .236], [side * .39, .905, -.307], [-.88, 0, side * .126], root);
+    builder.shape('oval', road, [.218, .21, .238], [side * .412, .758, -.09], undefined, root);
   }
   const cook = new Group(); root.add(cook);
-  box(shell, [.62, .59, .43], [0, .88, -.58], cook);
-  box(orange, [.43, .43, .07], [0, .88, -.35], cook);
-  box(shell, [.74, .43, .53], [0, 1.44, -.57], cook);
-  box(road, [.64, .18, .04], [0, 1.46, -.28], cook);
-  for (const side of [-1, 1]) box(cyan, [.1, .085, .045], [side * .15, 1.46, -.25], cook);
-  cylinder(shell, [.67, .15, .67], [0, 1.72, -.57], cook);
-  cylinder(shell, [.56, .26, .56], [0, 1.9, -.57], cook);
-  cylinder(shell, [.72, .036, .72], [0, .83, .4]);
-  cylinder(soil, [.64, .075, .64], [0, .879, .4]);
-  cylinder(orange, [.54, .028, .54], [0, .93, .4]);
+  const part = (kind, material, size, position, rotation) => builder.shape(kind, material, size, position, rotation, cook);
+  part('oval', road, [.55, .29, .43], [0, .609, -.58]);
+  part('oval', shell, [.69, .72, .59], [0, .91, -.58]);
+  part('oval', orange, [.46, .48, .18], [0, .89, -.33]);
+  part('cylinder', road, [.28, .18, .28], [0, 1.26, -.58]);
+  part('rounded', shell, [.84, .59, .68], [0, 1.57, -.57]);
+  part('rounded', road, [.72, .38, .28], [0, 1.59, -.346], [-.15, 0, 0]);
+  for (const side of [-1, 1]) {
+    part('oval', cyan, [.1, .135, .05], [side * .15, 1.61, -.202]);
+    part('oval', shell, [.34, .39, .47], [side * .209, 2.094, -.57]);
+  }
+  part('cylinder', shell, [.61, .25, .61], [0, 1.91, -.57]);
+  part('oval', shell, [.45, .46, .58], [0, 2.14, -.57]);
+  builder.shape('disc', shell, [.72, .036, .72], [0, .83, .4], undefined, root);
+  builder.shape('disc', soil, [.64, .075, .64], [0, .879, .4], undefined, root);
+  builder.shape('disc', orange, [.54, .028, .54], [0, .93, .4], undefined, root);
   for (let i = 0; i < 6; i++) {
     const angle = i * Math.PI / 3;
     cylinder(pink, [.082, .017, .082], [.17 * Math.sin(angle), .95, .4 + .17 * Math.cos(angle)]);
   }
-  const sign = builder.sign('Pizza da praça', 0xf1ca77, 0, 0, .57, 2.61, root);
+  const sign = builder.sign('Pizza da praça', 0xf1ca77, 0, 0, .57, 2.84, root);
 
   const collider = {};
   target.interactionBounds = collider;

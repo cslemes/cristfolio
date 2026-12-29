@@ -5,10 +5,10 @@ export function createPicnic(group, part, couple) {
   picnic.name = 'Piquenique do casal';
   picnic.position.set(17.6, 0, 7.7);
   group.add(picnic);
-  part(picnic, 1, [3.8, .035, 2.65], [0, .025, 0]);
+  part(picnic, 1, [3.8, .035, 2.65], [0, .025, 0], 0, 'flat');
   for (let row = 0; row < 5; row++) {
     for (let column = 0; column < 7; column++) {
-      part(picnic, (row + column) % 2 ? 5 : 0, [.51, .02, .49], [(column - 3) * .51, .052, (row - 2) * .49]);
+      part(picnic, (row + column) % 2 ? 5 : 0, [.51, .02, .49], [(column - 3) * .51, .052, (row - 2) * .49], 0, 'flat');
     }
   }
 
